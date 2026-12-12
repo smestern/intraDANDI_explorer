@@ -17,9 +17,8 @@ from gigaseal.loadFile.loadNWB import loadNWB, GLOBAL_STIM_NAMES
 from gigaseal.featureExtractor import analyze_spike_times
 from gigaseal.database.build_database import glob_files
 from gigaseal.database.protocol_detect import find_time_index
-from gigaseal.database.long_square import select_long_square_run
-
-from .extract import _rank_long_square_group
+from gigaseal.database.long_square import select_long_square_run, parse_sweep_ids
+from gigaseal.database.atlas import rank_atlas
 
 
 
@@ -28,12 +27,12 @@ def _sweeps_from_row(row):
     """Get the raw sweep ids of the long square run data_for_specimen_id analyzed, from its output CSV row.
     Uses analyzed_sweeps if present, otherwise falls back to older CSVs: sweeps_used holds positions within the
     analyzed run (ipfx resets the index), so pick the protocol group they fit in, preferring the step closest to 1s
-    (same first key as _rank_long_square_group). Returns a list of sweep ids, or None if the row has no usable info."""
+    (same first key as gigaseal.database.atlas.rank_atlas). Returns a list of sweep ids, or None if the row has no usable info."""
     if row is None:
         return None
-    analyzed = row.get("analyzed_sweeps")
-    if isinstance(analyzed, str) and analyzed:
-        return [int(x.split(":")[0]) for x in analyzed.split(";")]
+    analyzed = parse_sweep_ids(row.get("analyzed_sweeps"))
+    if analyzed is not None:
+        return analyzed
     sweeps_used, groups = row.get("sweeps_used"), row.get("protocol_groups")
     if not isinstance(sweeps_used, str) or not isinstance(groups, str):
         return None
@@ -138,7 +137,7 @@ def plot_data(specimen_id, file_list=None, target_amps=[-100, -20, 20, 100, 150,
         print(f"data_set is None for {file_list[specimen_id]}")
         return result
     #with sweep_ids, replot exactly the run data_for_specimen_id analyzed; otherwise pick it the same way
-    run = select_long_square_run(data_set, rank=_rank_long_square_group, sweep_ids=sweep_ids)
+    run = select_long_square_run(data_set, rank=rank_atlas, sweep_ids=sweep_ids)
     if len(run.sweeps.sweeps) < 1:
         return result
     sweeps = list(run.sweeps.sweeps)

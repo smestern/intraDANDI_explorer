@@ -161,6 +161,37 @@ def patch_otda_by_region(X: pd.DataFrame, dandisets: pd.Series, regions: pd.Seri
     return adapted
 
 
+def _fetch_asset_links(client, dandiset_id, specimen_id, dandisets):
+    """(meta_data_link, file_link) of one cell's NWB asset on DANDI, ("", "") if it cannot be found.
+
+    Tries the draft version first (what most of the cached links point at), then the default
+    version, each with the asset path after the first and after the second path component
+    (specimen ids carry the dandiset code once or twice). ``dandisets`` caches the
+    RemoteDandiset objects across calls.
+    """
+    code = str(int(dandiset_id)).zfill(6)
+    parts = specimen_id.split("/")
+    paths = list(dict.fromkeys("/".join(parts[k:]) for k in (1, 2) if len(parts) > k))
+    last_error = None
+    for version in ("draft", None):
+        key = (code, version)
+        try:
+            if key not in dandisets:
+                dandisets[key] = client.get_dandiset(code, version) if version else client.get_dandiset(code)
+            ds = dandisets[key]
+        except Exception as e:
+            last_error = e
+            continue
+        for path in paths:
+            try:
+                asset = ds.get_asset_by_path(path)
+                return asset.api_url, asset.get_content_url(follow_redirects=1, strip_query=True)
+            except Exception as e:
+                last_error = e
+    logger.warning("failed to retrieve asset for %s/%s: %s", dandiset_id, specimen_id, last_error)
+    return "", ""
+
+
 def run_merge_dandiset(
     cache_dir: Optional[str] = None,
     output_dir: Optional[str] = None,
@@ -416,7 +447,7 @@ def run_merge_dandiset(
     dfs["umap X"] = reducer2.embedding_[:, 0]
     dfs["umap Y"] = reducer2.embedding_[:, 1]
     plt.scatter(dfs["umap X"], dfs["umap Y"], s=0.1)
-    plt.savefig("umap_scatter.png")
+    plt.savefig(os.path.join(output_dir, "umap_scatter.png"))
     plt.close()
     pca = PCA(n_components=2)
     embedding = pca.fit_transform(dataset_numeric.fillna(0))
@@ -483,62 +514,52 @@ def run_merge_dandiset(
     dfs["PATCHOTDA umap Y"] = embedding[:, 1]
 
     plt.scatter(dfs["PATCHOTDA umap X"], dfs["PATCHOTDA umap Y"], s=0.1, c=dfs["dandiset label"].astype("category").cat.codes)
-    plt.savefig("patchOTDA_scatter.png")
+    plt.savefig(os.path.join(output_dir, "patchOTDA_scatter.png"))
     plt.close()
 
     joblib.dump(dataset_numeric_norm, dataset_numeric_norm_pkl)
 
     plt.scatter(dfs["norm umap X"], dfs["norm umap Y"], s=0.1, c=dfs["dandiset label"].astype("category").cat.codes)
-    plt.savefig("norm_umap_scatter.png")
+    plt.savefig(os.path.join(output_dir, "norm_umap_scatter.png"))
     plt.close()
     dfs["dandiset_link"] = dfs["dandiset label"].apply(
         lambda x: f"https://dandiarchive.org/dandiset/{str(int(x)).zfill(6)}"
     )
+    # Links come from the previous all_new.csv when it is there; only cells missing from it are
+    # looked up on DANDI, one API round trip each. A failed lookup leaves the links empty
+    # instead of aborting the merge.
+    cached_links = {}
+    if use_cached_metadata and df_old is not None:
+        cached_links = {
+            id_full: (meta, link)
+            for id_full, meta, link in zip(df_old["id_full"], df_old["meta_data_link"], df_old["file_link"])
+        }
+    else:
+        logger.warning(
+            "no cached metadata (%s missing or use_cached_metadata=False): fetching links for "
+            "all %d cells from DANDI, this is slow", merged_csv, len(dfs),
+        )
     file_link = []
     meta_data_link = []
+    n_fetched = n_failed = 0
+    dandisets = {}  # (code, version) -> RemoteDandiset, so each is fetched once
     with DandiAPIClient() as client:
-        for dandiset_id, specimen_id in zip(dfs["dandiset label"], dfs["specimen_id"]):
-            if use_cached_metadata and df_old is not None:
-                asset = df_old.loc[df_old["id_full"] == (dandiset_id + "/" + specimen_id)]
-                if asset.empty:
-                    logger.info(
-                        "asset not found in cached metadata for %s/%s, fetching from DANDI",
-                        dandiset_id, specimen_id
-                    )
-                    try:
-                        asset = client.get_dandiset(
-                            str(int(dandiset_id)).zfill(6), 
-                        ).get_asset_by_path("/".join(specimen_id.split("/")[1:]))
-                    except Exception as e:
-                        try:
-                            asset = client.get_dandiset(
-                            str(int(dandiset_id)).zfill(6), 
-                        ).get_asset_by_path("/".join(specimen_id.split("/")[2:])) #no idea man... Sometimes this fails, Maybe due to rate limiting? 
-                        except Exception as e:
-                            logger.warning(
-                                "failed to retrieve asset for %s/%s: %s",
-                                dandiset_id, specimen_id, str(e),
-                            )
-                            meta_data_link.append("")
-                            file_link.append("")
-                            continue
-                    s3_url = asset.get_content_url(follow_redirects=1, strip_query=True)
-                    meta_data_link.append(asset.api_url)
-                    file_link.append(s3_url)
-                    continue
-                logger.info(
-                    "using cached metadata for %s/%s",
-                    dandiset_id, specimen_id
-                )
-                s3_url = asset["file_link"].values[0]
-                meta_data_link.append(asset["meta_data_link"].values[0])
-            else:
-                asset = client.get_dandiset(
-                    str(int(dandiset_id)).zfill(6), "draft"
-                ).get_asset_by_path("/".join(specimen_id.split("/")[1:]))
-                s3_url = asset.get_content_url(follow_redirects=1, strip_query=True)
-                meta_data_link.append(asset.api_url)
-            file_link.append(s3_url)
+        for i, (dandiset_id, specimen_id) in enumerate(zip(dfs["dandiset label"], dfs["specimen_id"])):
+            cached = cached_links.get(dandiset_id + "/" + specimen_id)
+            if cached is not None:
+                meta_data_link.append(cached[0])
+                file_link.append(cached[1])
+                continue
+            meta, link = _fetch_asset_links(client, dandiset_id, specimen_id, dandisets)
+            n_fetched += 1
+            n_failed += meta == ""
+            meta_data_link.append(meta)
+            file_link.append(link)
+            if n_fetched % 250 == 0:
+                logger.info("fetched DANDI links for %d cells (%d failed), at cell %d / %d",
+                            n_fetched, n_failed, i + 1, len(dfs))
+    logger.info("asset links: %d from cache, %d fetched from DANDI (%d failed)",
+                len(dfs) - n_fetched, n_fetched, n_failed)
     dfs["file_link"] = file_link
     dfs["meta_data_link"] = meta_data_link
 
