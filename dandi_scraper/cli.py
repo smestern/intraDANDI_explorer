@@ -7,6 +7,7 @@ Usage::
     python -m dandi_scraper plot    [--cache-dir DIR] [--threshold N]
     python -m dandi_scraper sort-plots [--cache-dir DIR] [--traces-dir DIR]
     python -m dandi_scraper serve   [--output-dir DIR]
+    python -m dandi_scraper overrides [--cache-dir DIR]
 """
 from __future__ import annotations
 
@@ -52,6 +53,9 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_common_flags(p_serve)
     p_serve.add_argument("--database-csv", help="Path to merged CSV (default: <output-dir>/all_new.csv).")
 
+    p_overrides = sub.add_parser("overrides", help="Check dandiset_overrides.toml and list what each rule matches.")
+    _add_common_flags(p_overrides)
+
     return parser
 
 
@@ -93,6 +97,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     elif args.command == "serve":
         from .server import build_server
         build_server(database_csv=args.database_csv)
+    elif args.command == "overrides":
+        from . import overrides
+        try:
+            print(overrides.report())
+        except overrides.OverrideError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
     else:  # pragma: no cover - argparse `required=True` makes this unreachable
         parser.print_help()
         return 1

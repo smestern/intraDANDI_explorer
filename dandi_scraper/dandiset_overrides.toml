@@ -1,0 +1,39 @@
+# Per-dandiset overrides for the feature extraction (see overrides.py).
+#
+# Each [[override]] applies to one dandiset, or to the files of it that `files` matches. If several match
+# a file, they all apply. After editing, run:
+#
+#     python -m dandi_scraper overrides    # check the file, and list what each rule matches
+#     python -m dandi_scraper analyze      # re-analyzes the dandisets whose overrides changed
+#     python -m dandi_scraper merge
+#
+# Keys
+#   dandiset      "000337"; required.
+#   reason        why, for whoever reads this next; required.
+#   files         only these files: globs on the path inside the dandiset, or on the file name.
+#                 Default: every file.
+#
+# and at least one of
+#   skip_stimuli  leave out the sweeps of these stimuli (exact stimulus_description).
+#   skip_sweeps   leave out these sweeps (ids as in analyzed_sweeps, from 0). Needs `files`.
+#   skip_files    true: do not analyze the matching files at all. Needs `files`; to leave out a whole
+#                 dandiset use DANDISETS_TO_SKIP in config.py.
+#   params        analysis settings to change: dvdt_filter_hz, spike_thresh_frac, stim_start_lead_s,
+#                 amp_interval, max_above_rheo, min_peak, subthresh_min_amp. These make the cells less
+#                 comparable with the rest of the atlas, so prefer leaving out bad sweeps.
+#
+# Example
+#   [[override]]
+#   dandiset = "000000"
+#   files = ["sub-12/*", "*_ses-3_icephys.nwb"]
+#   reason = "seal lost from sweep 40 on"
+#   skip_sweeps = [40, 41, 42]
+#   params = { min_peak = -30 }
+
+[[override]]
+dandiset = "000337"
+reason = """
+The stored current is wrong in the 8 ABF-converted cells: every LSCOARSE sweep holds the same -150 pA
+step and every LSFINEST sweep the same 50 or 100 pA step, but the responses change from sweep to sweep.
+Input resistance came out 40-60% too low. The STEPS#0 sweeps of the same cells are stored correctly."""
+skip_stimuli = ["LSCOARSE", "LSFINEST"]

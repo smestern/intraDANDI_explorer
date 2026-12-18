@@ -375,7 +375,8 @@ def minmax_decimate(t, v, n_bins=3000):
 
 
 def extract_traces(row: pd.Series, picks: dict) -> dict | None:
-    from gigaseal.database.protocol_detect import _iter_current_clamp_traces, get_stim_characteristics
+    from gigaseal.database.protocol_detect import _iter_current_clamp_traces
+    from gigaseal.ipfxPatch import get_stim_characteristics
     from gigaseal.loadFile.loadNWB import loadNWB, GLOBAL_STIM_NAMES
 
     GLOBAL_STIM_NAMES.stim_inc = [""]

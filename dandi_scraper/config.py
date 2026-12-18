@@ -24,6 +24,7 @@ _DEFAULT_CACHE_DIR = "/media/inouelinux/sgbackup/"
 _DEFAULT_OUTPUT_DIR = "."
 _DEFAULT_TRACES_DIR = "./data/traces"
 _DEFAULT_LOG_PATH = "dandi_scraper_run.log"
+_DEFAULT_OVERRIDES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dandiset_overrides.toml")
 
 
 @dataclass
@@ -34,6 +35,7 @@ class Config:
     output_dir: str = _DEFAULT_OUTPUT_DIR
     traces_dir: str = _DEFAULT_TRACES_DIR
     log_path: str = _DEFAULT_LOG_PATH
+    overrides_path: str = _DEFAULT_OVERRIDES_PATH  # per-dandiset overrides, see overrides.py
 
     # ---- derived paths ----
     @property
@@ -63,6 +65,7 @@ _ENV_MAP = {
     "output_dir": "DANDI_OUTPUT_DIR",
     "traces_dir": "DANDI_TRACES_DIR",
     "log_path": "DANDI_LOG_PATH",
+    "overrides_path": "DANDI_OVERRIDES_PATH",
 }
 
 

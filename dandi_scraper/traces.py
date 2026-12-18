@@ -16,9 +16,12 @@ from ipfx.sweep import SweepSet
 from gigaseal.loadFile.loadNWB import loadNWB, GLOBAL_STIM_NAMES
 from gigaseal.featureExtractor import analyze_spike_times
 from gigaseal.database.build_database import glob_files
-from gigaseal.database.protocol_detect import find_time_index
+from gigaseal.ipfxPatch import find_time_index
 from gigaseal.database.long_square import select_long_square_run, parse_sweep_ids
 from gigaseal.database.atlas import rank_atlas
+from gigaseal.database.protocol_detect import nwb_traces
+
+from . import overrides
 
 
 
@@ -125,6 +128,9 @@ def plot_data(specimen_id, file_list=None, target_amps=[-100, -20, 20, 100, 150,
             logging.debug(f"skipping {file_list[specimen_id]} because it already exists")
             return result
 
+    rules = overrides.for_file(file_list[specimen_id])
+    if rules.skip is not None:
+        return result
     if stim_override is not None:
         GLOBAL_STIM_NAMES.stim_inc = [stim_override]
     else:
@@ -137,7 +143,7 @@ def plot_data(specimen_id, file_list=None, target_amps=[-100, -20, 20, 100, 150,
         print(f"data_set is None for {file_list[specimen_id]}")
         return result
     #with sweep_ids, replot exactly the run data_for_specimen_id analyzed; otherwise pick it the same way
-    run = select_long_square_run(data_set, rank=rank_atlas, sweep_ids=sweep_ids)
+    run = select_long_square_run(rules.filter_traces(nwb_traces(data_set), data_set), rank=rank_atlas, sweep_ids=sweep_ids)
     if len(run.sweeps.sweeps) < 1:
         return result
     sweeps = list(run.sweeps.sweeps)
@@ -164,7 +170,7 @@ def plot_data(specimen_id, file_list=None, target_amps=[-100, -20, 20, 100, 150,
     sweep_ys = []
     sweep_xs = []
     for i, sweep in enumerate(sweeps.sweeps):
-        idx_start = find_time_index(sweep.t, np.clip(start_time*0.8, 0.0, np.inf))
+        idx_start = find_time_index(sweep.t, max(start_time*0.8, sweep.t[0]))
         idx_end = find_time_index(sweep.t, np.clip(end_time*1.4, end_time, sweep.t[-1]))
         if i in idx_pass and i not in plotted:
             plotted.append(i)
@@ -172,7 +178,8 @@ def plot_data(specimen_id, file_list=None, target_amps=[-100, -20, 20, 100, 150,
             sweep_ys.append(sweep.v[idx_start:idx_end])
             sweep_xs.append(sweep.t[idx_start:idx_end])
 
-        spikes = analyze_spike_times(sweep.t, sweep.v, sweep.i)
+        #aligned sweeps can start after 0, where analyze_spike_times opens its window; only the count is used
+        spikes = analyze_spike_times(sweep.t - sweep.t[0], sweep.v, sweep.i)
         fi_s.append(len(spikes) / (end_time - start_time))
         fi_i.append(sweep_amp[i])
         #ax.plot(sweep.t[idx_start:idx_end], sweep.v[idx_start:idx_end])

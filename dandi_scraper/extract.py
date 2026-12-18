@@ -18,8 +18,9 @@ from gigaseal.database.build_database import glob_files
 from gigaseal.database.long_square import (select_long_square_run, long_square_features, run_columns,
                                            plot_long_square_qc)
 from gigaseal.database.atlas import rank_atlas
+from gigaseal.database.protocol_detect import nwb_traces
 
-from . import config
+from . import config, overrides
 
 
 def run_analysis(folder, outfile='out.csv', ext="nwb", parallel=False, n_jobs=4):
@@ -49,6 +50,13 @@ def data_for_specimen_id(specimen_id, passed_only, data_source, ontology, file_l
     #error_stage/error_class/error_message, which analysis.py and database.py summarize.
     result = {}
     result["specimen_id"] = file_list[specimen_id]
+    #outside the try: a mistake in the overrides file should stop the run, not fail every cell
+    rules = overrides.for_file(file_list[specimen_id])
+    if rules.description:
+        result["overrides"] = rules.description
+    if rules.skip is not None:
+        result.update(error_stage="override", error_class="SkippedByOverride", error_message=rules.skip)
+        return result
     stage = "load"
     try:
         #ipfx does not play nice with many NWBs on dandi, so we load with gigaseal and use the lower level ipfx functions
@@ -58,7 +66,7 @@ def data_for_specimen_id(specimen_id, passed_only, data_source, ontology, file_l
             return result
 
         stage = "select"
-        run = select_long_square_run(data_set, rank=rank_atlas)
+        run = select_long_square_run(rules.filter_traces(nwb_traces(data_set), data_set), rank=rank_atlas)
         sweeps, start_time, end_time = run.sweeps, run.start, run.end
         #the run's sweep ids (and stim amps), protocol groups and window, so plot_data can reuse them
         result.update(run_columns(run))
@@ -83,16 +91,15 @@ def data_for_specimen_id(specimen_id, passed_only, data_source, ontology, file_l
             return result
 
         stage = "features"
-        features, sweep_indexes = long_square_features(sweeps, start_time, end_time,
-                                                       amp_interval=amp_interval, max_above_rheo=max_above_rheo,
-                                                       max_filter_hz=config.DVDT_FILTER_HZ,
-                                                       thresh_frac=config.SPIKE_THRESH_FRAC,
-                                                       detect_lead=config.STIM_START_LEAD_S)
+        params = dict(amp_interval=amp_interval, max_above_rheo=max_above_rheo, max_filter_hz=config.DVDT_FILTER_HZ,
+                      thresh_frac=config.SPIKE_THRESH_FRAC, detect_lead=config.STIM_START_LEAD_S)
+        params.update(rules.params)
+        features, sweep_indexes = long_square_features(sweeps, start_time, end_time, **params)
         result.update(features)
-        result["spike_thresh_frac"] = config.SPIKE_THRESH_FRAC
-        result["stim_start_lead_s"] = config.STIM_START_LEAD_S
+        result["spike_thresh_frac"] = params["thresh_frac"]
+        result["stim_start_lead_s"] = params["detect_lead"]
         #the cutoff gigaseal actually applied, after its 0.8 x Nyquist cap
-        result["dvdt_filter_hz"] = min(config.DVDT_FILTER_HZ, 0.8 * min(sweeps.sampling_rate) / 2)
+        result["dvdt_filter_hz"] = min(params["max_filter_hz"], 0.8 * min(sweeps.sampling_rate) / 2)
 
         #we should record the name of the stimuli used and the sweeps used, for either plotting or debugging
         result["stimulus_name"] = data_set.sweepMetadata[0]['stim_dict']['description']

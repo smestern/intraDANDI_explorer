@@ -14,7 +14,7 @@ import dandi.download as dandi_download_utils
 
 from .traces import build_dataset_traces
 
-from . import config
+from . import config, overrides
 from .analysis import analyze_dandiset, build_dandiset_df, filter_dandiset_df
 from .logging_utils import configure_logging
 
@@ -47,13 +47,18 @@ def run_analyze_dandiset(
 ) -> None:
     """Discover, download and analyze every relevant icephys dandiset.
 
-    Skips any dandisets already present as ``<cache_dir>/<code>.csv`` and
-    augments the discovered list with explicit `include` codes.
+    Skips any dandisets already present as ``<cache_dir>/<code>.csv``, unless their
+    overrides changed since (see overrides.py), and augments the discovered list
+    with explicit `include` codes.
     """
     configure_logging()
     cache_dir = cache_dir or config.CONFIG.cache_dir
     skip = list(skip) if skip is not None else config.DANDISETS_TO_SKIP
-    include = list(include) if include is not None else config.DANDISETS_TO_INCLUDE
+    include = list(include) if include is not None else list(config.DANDISETS_TO_INCLUDE)
+    stale = overrides.stale_dandisets(cache_dir)
+    if stale:
+        logger.info("analyzing again, overrides changed: %s", ", ".join(stale))
+        include += [code for code in stale if code not in include]
 
     dandi_df = build_dandiset_df()
     filtered_df = dandi_df[dandi_df.apply(
