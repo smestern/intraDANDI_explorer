@@ -1,0 +1,11 @@
+/* Style of the explorer page, loaded after the stylesheets gigaseal writes.
+   Edit this file, not assets/css/: every build overwrites those. */
+
+:root {
+  --page-bg: #e1e0d4; /* beige sampled from the blog figure background */
+}
+
+/* only the page behind the cards; cards, table rows and plots stay white */
+body {
+  background-color: var(--page-bg);
+}

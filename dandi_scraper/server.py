@@ -69,7 +69,7 @@ def build_server(
     )
     GLOBAL_VARS.db_subtitle = ""
     GLOBAL_VARS.db_links = {
-        "about this project": "https://www.smestern.com/intraDANDI_explorer/dandi_scraper/notes_on_intra_ephys.html",
+        "about this project": "https://smestern.com/blog/index.html?post=intra_dandi",
         "Dandi": "https://dandiarchive.org/",
         "smestern on X": "https://twitter.com/smestern",
     }
@@ -104,6 +104,10 @@ def build_server(
         "View File Metadata": "links",
         "File Download": "links",
     }
+
+    # Page style lives in explorer.css; the build overwrites index.html and assets/
+    GLOBAL_VARS.custom_css = os.path.join(os.path.dirname(os.path.abspath(__file__)), "explorer.css")
+    GLOBAL_VARS.umap_equal_axes = True
 
     # Card table layout (gigaseal webViz table_style="cards")
     GLOBAL_VARS.table_style = "cards"
