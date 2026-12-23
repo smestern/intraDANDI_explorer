@@ -31,7 +31,7 @@ In this project, I'm looking at "long pulse" ([see below](#part-1-getting-a-cons
 
 ![](images/49ccc259_out1.png)
 
-Here you can see the uniqueness of cell firing patterns. Some cells, like cell 4, show an irregular phenotype, while others, like cell 0, show a regular spiking phenotype. From here, we'll extract features from the traces using the Allen Institute's [Intrinsic Physiology Feature Extractor (IPFX)](https://ipfx.readthedocs.io/en/latest/). We'll extract both spiking and subthreshold features to get a comprehensive "fingerprint" of the neuron. Below we've embedded these features for all ~15,000 cells in the dataset.
+Here you can see the uniqueness of cell firing patterns. Some cells, like cell 4, show an irregular phenotype, while others, like cell 0, show a regular spiking phenotype. From here, we'll extract features from the traces using the Allen Institute's [Intrinsic Physiology Feature Extractor (IPFX)](https://ipfx.readthedocs.io/en/latest/). We'll extract both spiking and subthreshold features to get a comprehensive "fingerprint" of the neuron. Below we've embedded these features for all ~16,000 cells in the dataset.
 
 ## Examining the Embeddings
 Lets take a look at the overall embedding of the data.
@@ -89,12 +89,12 @@ Here we can see that features are generally skewed between datasets. For example
 Another example is the high "sag" (see below) reported in the pigtail macaque. This is consistent with reported values: https://www.cell.com/cell/fulltext/S0092-8674(26)01278-X (in fact I believe these datasets are part of this publication). These datasets originate from the Allen Inst., so comparing between Allen Inst. datasets could be considered valid, in which case this is likely a real biological observation.  
 
 The best check is to look at how much of each feature's variance can be explained by species, then region, then dandiset:
-![](images/1d6c8c90_03_variance_partition.png)  
+![](images/03_variance_partition.png)  
 Fig 3: How much of each feature's variance is explained by where the cell came from. Dark blue is the share explained by species alone, light blue is the extra share explained by adding region (within species), and orange is the extra share explained by adding dandiset (within species x region). The bars stack, so the full length of each bar is the share explained by dandiset alone. Everything left over (the gap to 1.0) is variation between cells within a dandiset. Computed as a simple between-group R² on the same scaled features fed into the UMAP.
 
 A few things stand out to me here. For every feature, at least half of the variance is *not* explained by any of these labels. It sits between cells within the same dandiset, which is what we would hope for if the map is mostly capturing cell types.
 
-The features with the largest dandiset share (beyond species and region) are f-I slope (0.23), AP peak (0.22), AP width (0.18) and AP fast trough (0.14). These are mostly spike shape features, which are exactly the ones we would expect to be sensitive to recording temperature and acquisition settings. The f-I slope I suspect is partially a protocol thing, as the datasets use different step sizes (from 2 pA up to 50 pA) and step durations (0.5 to 1 s). On the other hand, the passive features (Rin, tau, V baseline) and first spike latency are mostly explained by species and region, with only a small extra dandiset term. Sag has the largest species term of any feature (~0.17), which lines up with the macaque sag story above.
+The features with the largest dandiset share (beyond species and region) are f-I slope (0.23), AP peak (0.22), AP width (0.18) and AP fast trough (0.14). These are mostly spike shape features, which are exactly the ones we would expect to be sensitive to recording temperature and acquisition settings. The f-I slope I suspect is partially a protocol thing, as the datasets use different step sizes (from 2 pA up to 50 pA) and step durations (0.5 to 1 s). On the other hand, the passive features (Rin, tau, V baseline) and first spike latency are mostly explained by species and region, with only a small extra dandiset term. AP width (~0.18) and sag (~0.17) have the largest species terms. The sag term lines up with the macaque sag story above.
 
 There are two big caveats to reading this plot, though:
 - Since most regions (and many species) only come from a single dandiset, the blue bars are not clean 'biology' either. If a region only has one dataset, any lab effect gets credited to the region first. So I would read the blue bars as an upper bound on the biology, and the orange bars as a lower bound on the lab effect.
@@ -128,25 +128,26 @@ So is it biology or a confound? I think it is likely a bit of both. The big feat
 
 ## The clusters
 
-To get a rough overview of the map, I split the cells into clusters. Here, I used a Gaussian mixture model (GMM) on the same scaled features used to build the UMAP (not on the UMAP coordinates themselves). The clustering is done in two tiers: first the cells are split into 6 coarse clusters, then each coarse cluster is split into up to 5 fine clusters (30 in total). I'll mostly stick to the 6 coarse clusters here (Fig 1, right). The number of clusters is a setting I picked, so I would not read too much into the exact boundaries.
+To get a rough overview of the map, I split the cells into clusters. Here, I used hierarchical (Ward) clustering on the same scaled features used to build the UMAP (not on the UMAP coordinates themselves). The clustering is done in two tiers: first the cells are split into 6 coarse clusters, then each coarse cluster is split into up to 5 fine clusters (30 in total). I'll mostly stick to the 6 coarse clusters here (Fig 1, right). The number of clusters is a setting I picked, so I would not read too much into the exact boundaries.
 
 ![](images/cluster_feature_heatmap_preview.png)  
 Fig 6: Median value of each feature per coarse cluster. The number in each box is the median, and the colour shows how far that median sits from the population median (in IQRs; red = higher, blue = lower).
 
 A rough tour of the clusters:
-- Cluster 1 - "Regular spiking-ish" (n=5,921): The largest cluster. Broad, tall spikes (~0.95 ms wide, ~44 mV peak), a lower input resistance and a shallow f-I slope. This is roughly what I would expect from pyramidal (excitatory) neurons, and only ~1% of its cells are fast spikers. It also picks up most of the amygdala (75%) and striatum (80%) cells, and most of the Tolias lab cells (74%).
-- Cluster 2 - "Regular spiking interneurons" (I think) (n=4,112): Narrower spikes (~0.66 ms), a higher input resistance (~220 MΩ) and a steeper f-I slope than cluster 1. Over half of this cluster comes from dandiset 000020, the Allen Inst. mouse visual cortex Patch-seq set, which focuses on GABAergic cells. So I suspect this cluster is mostly non-fast-spiking interneurons.
-- Cluster 3 - "Longer latency" (n=2,198): This cluster is defined almost entirely by its long latency to the first spike (median ~570 ms, vs ~60-140 ms for the other clusters). This is the latency corner discussed below. About half of these cells come from dandisets with an "Unknown" region (mostly Allen Inst. sets), and it also takes about half of the brainstem cells.
-- Cluster 4 - "Sag" (n=1,890): High sag (median ratio of 0.34, vs ~0.04-0.09 for the other clusters) and a slightly more depolarized baseline. This is the primate cluster: 45% human and ~38% non-human primate, vs only 17% mouse. This lines up with sag having the largest species term in Fig 3.
-- Cluster 5 - "Fast burst" (n=994): Small, slow spikes (upstroke ~120 V/s, about half that of the other clusters, ~17 mV peak, ~1.4 ms wide), along with a high input resistance and slow tau. This cluster collects most of the non-cortical cells: 92% of the spinal cord cells, 64% of the basal forebrain cells, and about half of the pallidum cells.
-- Cluster 6 - "Fast spikers" (n=754): Narrow spikes (~0.42 ms), a fast tau (~7 ms), low input resistance, and a very steep f-I slope (~0.8 Hz/pA). 87% of these cells pass the usual fast spiking cutoff (narrow width and a low upstroke:downstroke ratio). These are likely Pv-like interneurons.
+- Cluster 1 - "Regular spiking-ish" (n=6,186): The largest cluster. Fairly broad, tall spikes (~0.86 ms wide, ~42 mV peak), a lower input resistance and a shallow f-I slope. This is roughly what I would expect from pyramidal (excitatory) neurons, and only ~2% of its cells are fast spikers. It also picks up most of the amygdala cells (65%).
+- Cluster 2 - "Regular spiking interneurons" (I think) (n=2,718): Narrower spikes (~0.62 ms), a higher input resistance (~190 MΩ) and a steeper f-I slope than cluster 1. Over half of this cluster (59%) comes from dandiset 000020, the Allen Inst. mouse visual cortex Patch-seq set, which focuses on GABAergic cells. Only ~19% of the cluster are fast spikers, so I suspect it is mostly non-fast-spiking interneurons.
+- Cluster 3 - "Broad and slow" (n=2,431): Very wide spikes (~1.5 ms) with a slow upstroke (~160 V/s, vs ~220-250 V/s for the other clusters), along with a high input resistance and a slow tau. The f-I slope is almost flat, so these cells barely fire faster with more current. This cluster collects a lot of the non-cortical cells: 97% of the spinal cord cells, 88% of the basal forebrain cells, 68% of the brainstem cells and 63% of the pallidum cells. However, about two thirds of the cluster is still neocortex.
+- Cluster 4 - "Longer latency" (n=1,891): This cluster is defined almost entirely by its long latency to the first spike (median ~610 ms, vs ~60-150 ms for the other clusters). This is the latency corner discussed below. About half of these cells come from dandisets with an "Unknown" region. It also takes over half of the hippocampus (60%) and striatum (54%) cells, including nearly all of the striatal island (001538).
+- Cluster 5 - "Sag" (n=1,833): This one is the easiest to spot by eye. It has high sag (median ratio of 0.30, vs ~0.04-0.09 for the other clusters) and a slightly more depolarized baseline. This is the primate cluster: 43% human and 32% non-human primate, vs only 25% mouse. This lines up with sag having one of the largest species terms in Fig 3.
+- Cluster 6 - "Fast spikers" (n=920): Narrow spikes (~0.42 ms), a fast tau (~8 ms), low input resistance, and a very steep f-I slope (~0.8 Hz/pA). 81% of these cells pass the usual fast spiking cutoff (narrow width and a low upstroke:downstroke ratio). These are likely Pv-like interneurons.
 
 ![](images/region_by_cluster_preview.png)  
 Fig 7: The share of each brain region's cells that falls in each cluster.
 
-Of course, the caveats from above apply here too, and a couple of the clusters show it pretty clearly:
-- Cluster 6 is 94% one dandiset (000020). There are plenty of fast spikers elsewhere in the data, but they mostly don't end up here. Of the ~700 primate fast spikers, only 22 land in cluster 6; most of them (~390) land in the sag cluster (4) instead. Even about a third of 000020's own fast spikers land in cluster 2. The primate fast spikers have a lot more sag than the mouse ones (median sag ratio of 0.30 vs 0.05). Since 93% of these primate cells also come from the Allen Inst. (the same lab as 000020), I lean towards this being a real species difference. However, I have not looked into it further.
-- Cluster 5 is enriched for the 10 kHz datasets. A quarter of its cells were sampled at 10 kHz, compared to ~5% of the whole dataset. Since AP upstroke is the feature most affected by sampling rate (see above), some of this cluster is likely technical. That said, the 50 kHz cells in this cluster also have slow upstrokes (median ~130 V/s), so it is not only a sampling effect.
+Of course, the caveats from above apply here too, and a few of the clusters show it pretty clearly:
+- Cluster 6 is 83% one dandiset (000020). There are plenty of fast spikers elsewhere in the data, but they mostly don't end up here. Of the ~690 primate fast spikers, only 80 land in cluster 6. About half of them (~350) land in the sag cluster (5) instead. Even about a third of 000020's own fast spikers land in cluster 2. The primate fast spikers have a lot more sag than the mouse ones (median sag ratio of 0.30 vs 0.05). Since 93% of these primate cells also come from the Allen Inst. (the same lab as 000020), I lean towards this being a real species difference. However, I have not looked into it further.
+- Cluster 3 is probably part biology and part recording conditions. 42% of the cells in 000008 (the room temp Tolias set) land here, compared to only 14% of 000035 (the warmer set from the same lab). Cold cells have wider spikes, so this is what I would expect from temperature alone. Cells sampled at 10 kHz are also over-represented (16% of the cluster, vs ~5% of the whole dataset). That said, the 50 kHz cells in this cluster also have slow upstrokes (median ~150 V/s), so it is not only a sampling effect.
+- The boundaries are not very stable. When I re-ran the clustering on slightly updated features, I could still pick out the latency, sag and fast spiking clusters, but the lines between clusters 1, 2 and 3 moved around a lot.
 
 So, I would treat the clusters as a handy way to navigate the map, rather than as cell types. With that in mind, let's look at a few landmarks in more detail.
 
@@ -154,11 +155,11 @@ So, I would treat the clusters as a handy way to navigate the map, rather than a
 
 As noted above, spike width is a common metric for rapid, rough cell typing of cortical neurons (particularly in the extracellular electrophysiology world). The fast spikers are generally thought to be putative inhibitory neurons (likely Pv cells), whereas the broad spikers are thought to be putative excitatory pyramidal neurons. We now know that this distinction is not as clear-cut, as not all inhibitory neurons show "fast spikes" (see [Gouwens et al. 2019](https://www.nature.com/articles/s41593-019-0417-0)), and non-cortical regions do not have such clear cell-types (save for maybe the hippocampus). Regardless, as a first pass, looking at the distinction between the narrow and broad spikers seems like a good idea. The UMAP shows a pretty clear separation of spike width along the x-axis
 
-![](images/eac47f05_out1.png)
+![](images/eac47f05_out0.png)
 
 ## The sag islands:
 
-There are two distinct islands in the UMAP embedding with a large measured "Sag". Sag in this case refers to the deflection present in the voltage when a cell is stimulated with a hyperpolarizing pulse. 
+There are two main islands in the UMAP embedding with a large measured "Sag", plus a smaller group along the bottom edge. The larger island (red circle) is the sag cluster (5). The other one (blue circle) mostly falls in cluster 1, as those cells have the broader spikes typical of that cluster. Sag in this case refers to the deflection present in the voltage when a cell is stimulated with a hyperpolarizing pulse. 
 
 ![](images/f338559e_image.png)
 
@@ -167,13 +168,13 @@ Image: A example of an HCN driven 'sag' from: https://doi.org/10.1016/j.neuropha
 
 You may see a cell with sag described as having a h-current (or Ih), and this h-current is [thought to be driven by HCN channels](https://www.cell.com/neuron/fulltext/S0896-6273(18)30900-0). H-current bestows a number of different computation properites on neurons and expression differs across species and age (check out: [here](https://www.cell.com/neuron/fulltext/S0896-6273(18)30900-0), [or here](https://academic.oup.com/cercor/article/31/2/845/5927870?login=true)). Here sag is expressed as a ratio between steady state and absolutle deflection, you may see papers report absoulte or relative deflection in mV instead.
 
-![](images/5d0ef2f9_out2.png)
+![](images/5d0ef2f9_out1.png)
 
 ## The latency corner:
 
-The feature 'latency_0_long_square' refers to the latency to the first spike. A cell with a long latency may have distinct computational properties that regulate its overall excitability. We can see that cells with a long latency cluster into the northeast corner of the UMAP space.
+The feature 'latency_0_long_square' refers to the latency to the first spike. A cell with a long latency may have distinct computational properties that regulate its overall excitability. We can see that cells with a long latency cluster into the bottom right of the UMAP space.
 
-![](images/d5ba14ca_out1.png)
+![](images/d5ba14ca_out0.png)
 
 Here are two cells with high latency values. The waveforms of the cells show a characteristic 'shoulder' or 'hinge' that is indicative of an A-type current. In my primary brain region of study (the paraventricular nucleus [PVN] of the hypothalamus), we see a lot of [A-type current](https://doi.org/10.1111/j.1469-7793.2000.t01-1-00193) in the neuroendocrine magnocellular neurons. Critically, this a-type current is an important regulator of cellular excitability, with the a-type currents being a target of [NMDA-driven modulation in magnocellular neurons](https://physoc.onlinelibrary.wiley.com/doi/full/10.1113/jphysiol.2014.270793). Its really cool to see it here too!
 
